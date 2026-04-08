@@ -5,6 +5,7 @@ Recalculates all formulas in an Excel file using LibreOffice
 """
 
 import json
+import re
 import sys
 import subprocess
 import os
@@ -125,19 +126,21 @@ def recalc(filename, timeout=30):
         ]
         error_details = {err: [] for err in excel_errors}
         total_errors = 0
+        error_re = re.compile("|".join(re.escape(err) for err in excel_errors))
 
         for sheet_name in wb.sheetnames:
             ws = wb[sheet_name]
             # Check ALL rows and columns - no limits
             for row in ws.iter_rows():
                 for cell in row:
-                    if cell.value is not None and isinstance(cell.value, str):
-                        for err in excel_errors:
-                            if err in cell.value:
-                                location = f"{sheet_name}!{cell.coordinate}"
-                                error_details[err].append(location)
-                                total_errors += 1
-                                break
+                    val = cell.value
+                    if val is not None and isinstance(val, str) and "#" in val:
+                        match = error_re.search(val)
+                        if match:
+                            err = match.group()
+                            location = f"{sheet_name}!{cell.coordinate}"
+                            error_details[err].append(location)
+                            total_errors += 1
 
         wb.close()
 
@@ -161,13 +164,9 @@ def recalc(filename, timeout=30):
         formula_count = 0
         for sheet_name in wb_formulas.sheetnames:
             ws = wb_formulas[sheet_name]
-            for row in ws.iter_rows():
-                for cell in row:
-                    if (
-                        cell.value
-                        and isinstance(cell.value, str)
-                        and cell.value.startswith("=")
-                    ):
+            for row in ws.iter_rows(values_only=True):
+                for val in row:
+                    if val and isinstance(val, str) and val.startswith("="):
                         formula_count += 1
         wb_formulas.close()
 
